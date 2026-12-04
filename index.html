@@ -14,7 +14,7 @@
 </style>
 </head>
 <body>
-<h2>Rudergerät Verbindungstest 3</h2>
+<h2>Rudergerät Verbindungstest 4</h2>
 <button id="connect">Rudergerät verbinden</button>
 <p id="status">Zieh zuerst ein paar Mal am Griff und schließe Kinomap.</p>
 <div class="grid">
@@ -90,7 +90,10 @@ if (typeof document !== 'undefined') {
         const rower = await limit(service.getCharacteristic(0x2AD1), 20000);
         rower.addEventListener('characteristicvaluechanged', onData);
         step = 'Daten einschalten'; info();
-        await limit(rower.startNotifications(), 30000);
+        // Nicht trennen, falls die Bestätigung ausbleibt: Daten können trotzdem ankommen
+        rower.startNotifications().then(
+          () => { $('log').textContent += '   Einschalten bestätigt\n'; },
+          err => { $('log').textContent += '   -> ' + err.name + ': ' + err.message + '\n'; });
         return;
       } catch (err) {
         last = new Error(step + ': ' + err.message);
@@ -112,7 +115,7 @@ if (typeof document !== 'undefined') {
       device = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1826] }] });
       device.ongattserverdisconnected = () => { if (!$('connect').disabled) status('Verbindung getrennt. Bitte neu verbinden.'); };
       await open(device);
-      status('Verbunden mit ' + (device.name || 'Rudergerät') + '. Jetzt rudern!');
+      status('Verbunden mit ' + (device.name || 'Rudergerät') + '. Jetzt rudern und auf Werte warten!');
     } catch (err) {
       status('Fehler bei ' + err.message);
     } finally {
