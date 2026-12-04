@@ -14,7 +14,7 @@
 </style>
 </head>
 <body>
-<h2>Rudergerät Verbindungstest 2</h2>
+<h2>Rudergerät Verbindungstest 3</h2>
 <button id="connect">Rudergerät verbinden</button>
 <p id="status">Zieh zuerst ein paar Mal am Griff und schließe Kinomap.</p>
 <div class="grid">
@@ -26,6 +26,7 @@
   <div class="box">Zeit<b id="time">–</b></div>
 </div>
 <p id="raw"></p>
+<pre id="log" style="white-space:pre-wrap;font-size:.8rem;color:#9fc3d8"></pre>
 <script>
 // FTMS "Rower Data" (0x2AD1) auswerten
 function parseRower(v){
@@ -75,19 +76,25 @@ if (typeof document !== 'undefined') {
     let last;
     for (let n = 1; n <= 5; n++) {
       let step = 'Verbindung';
-      const info = () => status('Versuch ' + n + ' von 5: ' + step + ' … (weiterrudern)');
+      const info = () => {
+        status('Versuch ' + n + ' von 5: ' + step + ' … (weiterrudern)');
+        $('log').textContent += new Date().toLocaleTimeString('de-DE') + '  ' + n + ': ' + step + '\n';
+      };
       try {
         info();
         const server = await limit(device.gatt.connect(), 12000);
+        await wait(1500);
         step = 'Dienst suchen'; info();
         const service = await limit(server.getPrimaryService(0x1826), 8000);
-        step = 'Daten anfordern'; info();
-        const rower = await limit(service.getCharacteristic(0x2AD1), 8000);
+        step = 'Merkmal suchen'; info();
+        const rower = await limit(service.getCharacteristic(0x2AD1), 20000);
         rower.addEventListener('characteristicvaluechanged', onData);
-        await limit(rower.startNotifications(), 8000);
+        step = 'Daten einschalten'; info();
+        await limit(rower.startNotifications(), 30000);
         return;
       } catch (err) {
         last = new Error(step + ': ' + err.message);
+        $('log').textContent += '   -> ' + err.name + ': ' + err.message + '\n';
         device.gatt.disconnect();
         await wait(1500);
       }
