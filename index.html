@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruder Test</title>
+<style>
+  body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#0d1b24;color:#fff}
+  button{width:100%;padding:16px;font-size:1.2rem;border:0;border-radius:12px;background:#1e9bd7;color:#fff}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+  .box{background:#19303f;border-radius:12px;padding:12px;text-align:center}
+  .box b{display:block;font-size:2rem}
+  #status,#raw{font-size:.9rem;color:#9fc3d8;word-break:break-all}
+</style>
+</head>
+<body>
+<h2>Rudergerät Verbindungstest</h2>
+<button id="connect">Rudergerät verbinden</button>
+<p id="status">Zieh zuerst ein paar Mal am Griff und schließe Kinomap.</p>
+<div class="grid">
+  <div class="box">Schläge/min<b id="rate">–</b></div>
+  <div class="box">Schläge<b id="strokes">–</b></div>
+  <div class="box">Distanz (m)<b id="distance">–</b></div>
+  <div class="box">Zeit /500 m<b id="pace">–</b></div>
+  <div class="box">Watt<b id="power">–</b></div>
+  <div class="box">Zeit<b id="time">–</b></div>
+</div>
+<p id="raw"></p>
+<script>
+// FTMS "Rower Data" (0x2AD1) auswerten
+function parseRower(v){
+  const flags = v.getUint16(0, true);
+  const has = bit => (flags & (1 << bit)) !== 0;
+  let i = 2;
+  const u8  = () => v.getUint8(i++);
+  const u16 = () => { const x = v.getUint16(i, true); i += 2; return x; };
+  const s16 = () => { const x = v.getInt16(i, true); i += 2; return x; };
+  const u24 = () => { const x = v.getUint16(i, true) + (v.getUint8(i + 2) << 16); i += 3; return x; };
+  const d = {};
+  if (!has(0)) { d.rate = u8() / 2; d.strokes = u16(); }
+  if (has(1)) u8();                 // mittlere Schlagzahl
+  if (has(2)) d.distance = u24();
+  if (has(3)) d.pace = u16();
+  if (has(4)) u16();                // mittleres Tempo
+  if (has(5)) d.power = s16();
+  if (has(6)) s16();                // mittlere Leistung
+  if (has(7)) s16();                // Widerstand
+  if (has(8)) { u16(); u16(); u8(); } // Energie
+  if (has(9)) d.heart = u8();
+  if (has(10)) u8();                // MET
+  if (has(11)) d.time = u16();
+  return d;
+}
+
+if (typeof document !== 'undefined') {
+  const $ = id => document.getElementById(id);
+  const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  const status = t => $('status').textContent = t;
+
+  function show(d){
+    for (const k of ['rate','strokes','distance','power']) if (k in d) $(k).textContent = d[k];
+    for (const k of ['pace','time']) if (k in d) $(k).textContent = mmss(d[k]);
+  }
+
+  $('connect').onclick = async () => {
+    if (!navigator.bluetooth) return status('Kein Web Bluetooth. Bitte Chrome und eine https-Adresse verwenden.');
+    try {
+      status('Suche Gerät …');
+      const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1826] }] });
+      device.addEventListener('gattserverdisconnected', () => status('Verbindung getrennt. Bitte neu verbinden.'));
+      status('Verbinde …');
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(0x1826);
+      const rower = await service.getCharacteristic(0x2AD1);
+      rower.addEventListener('characteristicvaluechanged', e => {
+        const v = e.target.value;
+        $('raw').textContent = 'Rohdaten: ' + [...new Uint8Array(v.buffer)].map(b => b.toString(16).padStart(2,'0')).join(' ');
+        try { show(parseRower(v)); } catch (err) { status('Datenfehler: ' + err.message); }
+      });
+      await rower.startNotifications();
+      status('Verbunden mit ' + (device.name || 'Rudergerät') + '. Jetzt rudern!');
+    } catch (err) {
+      status('Fehler: ' + err.message);
+    }
+  };
+}
+</script>
+</body>
+</html>
